@@ -11,7 +11,7 @@ echo "==> Creating namespace ${NAMESPACE}"
 kubectl create namespace "${NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
 
 echo "==> Installing Argo CD (${ARGOCD_VERSION})"
-kubectl apply -n "${NAMESPACE}" -f \
+kubectl apply --server-side --force-conflicts -n "${NAMESPACE}" -f \
   "https://raw.githubusercontent.com/argoproj/argo-cd/${ARGOCD_VERSION}/manifests/install.yaml"
 
 echo "==> Waiting for argocd-server to become ready"

@@ -1,0 +1,27 @@
+# Production overrides. Promote by updating image.tag deliberately (e.g. a manual
+# pipeline stage or a reviewed pull request) rather than on every build.
+replicaCount: 3
+
+image:
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+app:
+  message: "Hello from PROD"
+
+autoscaling:
+  enabled: true
+  minReplicas: 3
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+  hosts:
+    - host: gitops-demo.example.com
+      paths:
+        - path: /
+          pathType: Prefix

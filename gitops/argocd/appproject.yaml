@@ -1,0 +1,20 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: gitops-demo
+  namespace: argocd
+spec:
+  description: GitOps demo applications
+  sourceRepos:
+    - https://github.com/som-stuff/gitops-demo.git
+  destinations:
+    - namespace: gitops-demo-dev
+      server: https://kubernetes.default.svc
+    - namespace: gitops-demo-prod
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

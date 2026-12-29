@@ -1,0 +1,27 @@
+# Development overrides. Argo CD merges this on top of values.yaml.
+# image.tag is updated automatically by the Azure DevOps pipeline.
+replicaCount: 1
+
+image:
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+app:
+  message: "Hello from DEV"
+
+resources:
+  requests:
+    cpu: 25m
+    memory: 32Mi
+  limits:
+    cpu: 100m
+    memory: 64Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  hosts:
+    - host: dev.gitops-demo.example.com
+      paths:
+        - path: /
+          pathType: Prefix

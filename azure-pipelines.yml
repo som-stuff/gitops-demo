@@ -1,0 +1,112 @@
+# CI/CD pipeline: build the app, push the image, then update the GitOps values.
+# Argo CD detects the change in Git and syncs the cluster (see gitops/argocd).
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/*
+      - azure-pipelines.yml
+
+pr:
+  branches:
+    include:
+      - main
+  paths:
+    include:
+      - app/*
+      - azure-pipelines.yml
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - name: goVersion
+    value: '1.22.x'
+  - name: imageRepository
+    value: 'gitops-demo/app'
+  - name: dockerfilePath
+    value: '$(Build.SourcesDirectory)/app/Dockerfile'
+  - name: buildContext
+    value: '$(Build.SourcesDirectory)/app'
+  - name: imageTag
+    value: '$(Build.BuildId)'
+  - name: gitopsDevValues
+    value: 'gitops/charts/gitops-demo/values-dev.yaml'
+  # Configure this service connection in Azure DevOps (Project settings > Service connections)
+  # pointing at your Azure Container Registry or Docker registry.
+  - name: dockerRegistryServiceConnection
+    value: 'acr-service-connection'
+
+stages:
+  - stage: CI
+    displayName: Build and test
+    jobs:
+      - job: BuildTest
+        displayName: Build and test app
+        steps:
+          - task: GoTool@0
+            displayName: Use Go $(goVersion)
+            inputs:
+              version: $(goVersion)
+          - script: go vet ./...
+            workingDirectory: app
+            displayName: go vet
+          - script: go test ./... -v
+            workingDirectory: app
+            displayName: go test
+          - script: CGO_ENABLED=0 go build -o $(Build.ArtifactStagingDirectory)/server .
+            workingDirectory: app
+            displayName: go build
+
+  - stage: BuildPush
+    displayName: Build and push image
+    dependsOn: CI
+    condition: succeeded()
+    jobs:
+      - job: Docker
+        displayName: Build and push container image
+        steps:
+          - task: Docker@2
+            displayName: Build and push to registry
+            inputs:
+              command: buildAndPush
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              dockerfile: $(dockerfilePath)
+              buildContext: $(buildContext)
+              tags: |
+                $(imageTag)
+                latest
+              arguments: '--build-arg VERSION=$(imageTag)'
+
+  - stage: UpdateGitOps
+    displayName: Update GitOps repo
+    dependsOn: BuildPush
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - job: Update
+        displayName: Update image tag in GitOps values
+        steps:
+          - checkout: self
+            persistCredentials: true
+          - script: |
+              mkdir -p .bin
+              curl -sSL -o .bin/yq https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64
+              chmod +x .bin/yq
+              echo "##vso[task.prependpath]$(Build.SourcesDirectory)/.bin"
+            displayName: Install yq
+          - script: ./scripts/update-image-tag.sh "$(gitopsDevValues)" "$(imageTag)"
+            displayName: Update dev image tag
+          - script: |
+              git config user.email "ado-pipeline@example.com"
+              git config user.name "Azure DevOps Pipeline"
+              git add "$(gitopsDevValues)"
+              if git diff --cached --quiet; then
+                echo "No changes to commit"
+                exit 0
+              fi
+              git commit -m "chore(gitops): deploy $(imageRepository):$(imageTag) to dev"
+              git push origin HEAD:main
+            displayName: Commit and push GitOps change
